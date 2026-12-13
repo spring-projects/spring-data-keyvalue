@@ -48,6 +48,7 @@ import org.springframework.util.CollectionUtils;
  * @author Mark Paluch
  * @author Mert Zeybekler
  * @author Adeyemi Abass
+ * @author Dmytro Shubchynskyi
  */
 public class KeyValueTemplate implements KeyValueOperations, ApplicationEventPublisherAware {
 
@@ -428,6 +429,6 @@ public class KeyValueTemplate implements KeyValueOperations, ApplicationEventPub
 	}
 
 	private static boolean typeCheck(Class<?> requiredType, @Nullable Object candidate) {
-		return candidate == null || ClassUtils.isAssignable(requiredType, candidate.getClass());
+		return candidate != null && ClassUtils.isAssignable(requiredType, candidate.getClass());
 	}
 }

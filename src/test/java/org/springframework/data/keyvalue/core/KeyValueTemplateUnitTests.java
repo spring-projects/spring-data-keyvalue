@@ -35,6 +35,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.keyvalue.SubclassOfTypeWithCustomComposedKeySpaceAnnotation;
 import org.springframework.data.keyvalue.TypeWithCustomComposedKeySpaceAnnotationUsingAliasFor;
 import org.springframework.data.keyvalue.core.event.KeyValueEvent;
@@ -54,6 +55,7 @@ import org.springframework.data.keyvalue.core.query.KeyValueQuery;
  * @author Thomas Darimont
  * @author Oliver Gierke
  * @author Mark Paluch
+ * @author Dmytro Shubchynskyi
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -187,6 +189,35 @@ class KeyValueTemplateUnitTests {
 		template.findAll(Foo.class);
 
 		verify(adapterMock, times(1)).getAllOf(Foo.class.getName(), Foo.class);
+	}
+
+	@Test // GH-357
+	void findAllShouldFilterNullValues() {
+
+		when(adapterMock.getAllOf(Foo.class.getName(), Foo.class)).thenReturn(Arrays.asList(FOO_ONE, null, FOO_TWO));
+
+		assertThat(template.findAll(Foo.class)).containsExactly(FOO_ONE, FOO_TWO);
+	}
+
+	@Test // GH-357
+	void findShouldReturnEmptyWhenAllValuesAreNull() {
+
+		when(adapterMock.find(STRING_QUERY, Foo.class.getName(), Foo.class)).thenReturn(Arrays.asList(null, null));
+
+		assertThat(template.find(STRING_QUERY, Foo.class)).isEmpty();
+	}
+
+	@Test // GH-357
+	void sortedAndRangeQueriesShouldFilterNullValues() {
+
+		when(adapterMock.find(any(), eq(Foo.class.getName()), eq(Foo.class)))
+				.thenReturn(Arrays.asList(FOO_ONE, null, FOO_TWO));
+
+		Sort sort = Sort.by("id");
+
+		assertThat(template.findAll(sort, Foo.class)).containsExactly(FOO_ONE, FOO_TWO);
+		assertThat(template.findInRange(0, 3, Foo.class)).containsExactly(FOO_ONE, FOO_TWO);
+		assertThat(template.findInRange(0, 3, sort, Foo.class)).containsExactly(FOO_ONE, FOO_TWO);
 	}
 
 	@Test // DATACMNS-525
