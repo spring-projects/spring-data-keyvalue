@@ -16,11 +16,14 @@
 package org.springframework.data.keyvalue.repository.query;
 
 import java.lang.reflect.Constructor;
+import java.util.List;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.BeanUtils;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
+import org.springframework.data.domain.SliceImpl;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.expression.ValueEvaluationContext;
 import org.springframework.data.expression.ValueEvaluationContextProvider;
@@ -49,6 +52,7 @@ import org.springframework.util.ClassUtils;
  * @author Christoph Strobl
  * @author Oliver Gierke
  * @author Mark Paluch
+ * @author Dian Fu
  */
 public class KeyValuePartTreeQuery implements RepositoryQuery {
 
@@ -121,7 +125,10 @@ public class KeyValuePartTreeQuery implements RepositoryQuery {
 	@SuppressWarnings({ "unchecked", "rawtypes" })
 	protected @Nullable Object doExecute(Object[] parameters, KeyValueQuery<?> query) {
 
-		if (queryMethod.isPageQuery() || queryMethod.isSliceQuery()) {
+		if (queryMethod.isSliceQuery()) {
+			return executeSlice(query,
+					new ParametersParameterAccessor(queryMethod.getParameters(), parameters).getPageable());
+		} else if (queryMethod.isPageQuery()) {
 
 			Pageable page = (Pageable) parameters[queryMethod.getParameters().getPageableIndex()];
 			query.setOffset(page.getOffset());
@@ -129,8 +136,7 @@ public class KeyValuePartTreeQuery implements RepositoryQuery {
 
 			Iterable<?> result = this.keyValueOperations.find(query, queryMethod.getEntityInformation().getJavaType());
 
-			long count = queryMethod.isSliceQuery() ? 0
-					: keyValueOperations.count(query, queryMethod.getEntityInformation().getJavaType());
+			long count = keyValueOperations.count(query, queryMethod.getEntityInformation().getJavaType());
 
 			return new PageImpl(IterableConverter.toList(result), page, count);
 		} else if (queryMethod.isCollectionQuery()) {
@@ -144,6 +150,34 @@ public class KeyValuePartTreeQuery implements RepositoryQuery {
 			Iterable<?> result = this.keyValueOperations.find(query, queryMethod.getEntityInformation().getJavaType());
 			return result.iterator().hasNext() ? result.iterator().next() : null;
 		}
+	}
+
+	private Slice<?> executeSlice(KeyValueQuery<?> query, Pageable page) {
+
+		long offset = page.isPaged() ? page.getOffset() : 0;
+		Integer limit = partTree.get().getMaxResults();
+		if (limit != null && offset >= limit) {
+			return new SliceImpl<>(List.of(), page, false);
+		}
+
+		int rows = page.isPaged() ? page.getPageSize() : -1;
+		if (limit != null) {
+			int remaining = limit - (int) offset;
+			rows = page.isPaged() ? Math.min(rows, remaining) : remaining;
+		}
+		query.setRows(rows);
+
+		Class<?> type = queryMethod.getEntityInformation().getJavaType();
+		List<?> content = IterableConverter.toList(keyValueOperations.find(query, type));
+		long next = offset + content.size();
+		boolean hasNext = false;
+
+		if (page.isPaged() && content.size() == page.getPageSize() && (limit == null || next < limit)) {
+			KeyValueQuery<?> probe = new KeyValueQuery<>(query.getCriteria(), query.getSort()).skip(next).limit(1);
+			hasNext = keyValueOperations.find(probe, type).iterator().hasNext();
+		}
+
+		return new SliceImpl<>(content, page, hasNext);
 	}
 
 	protected KeyValueQuery<?> prepareQuery(Object[] parameters) {
