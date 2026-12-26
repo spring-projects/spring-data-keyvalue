@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.domain.Sort.Direction;
 import org.springframework.data.keyvalue.Person;
@@ -44,6 +45,7 @@ import org.springframework.data.repository.CrudRepository;
  * @author Thomas Darimont
  * @author Mark Paluch
  * @author Jens Schauder
+ * @author Dian Fu
  */
 public abstract class AbstractRepositoryUnitTests<T extends AbstractRepositoryUnitTests.PersonRepository> {
 
@@ -106,6 +108,44 @@ public abstract class AbstractRepositoryUnitTests<T extends AbstractRepositoryUn
 		assertThat(next.hasNext()).isFalse();
 		assertThat(next.getTotalElements()).isEqualTo(2L);
 		assertThat(next.getContent()).hasSize(1);
+	}
+
+	@Test // GH-720
+	void findSlice() {
+
+		repository.saveAll(LENNISTERS);
+
+		Slice<Person> first = repository.findSliceByAge(19, PageRequest.of(0, 1, Sort.by("firstname")));
+		assertThat(first.getContent()).containsExactly(CERSEI);
+		assertThat(first.hasNext()).isTrue();
+
+		Slice<Person> last = repository.findSliceByAge(19, first.nextPageable());
+		assertThat(last.getContent()).containsExactly(JAIME);
+		assertThat(last.hasNext()).isFalse();
+	}
+
+	@Test // GH-720
+	void sliceRespectsQueryLimit() {
+
+		repository.saveAll(LENNISTERS);
+
+		PageRequest page = PageRequest.of(0, 1, Sort.by("firstname"));
+		Slice<Person> last = repository.findTop2ByAgeGreaterThan(0, page.next());
+
+		assertThat(last.getContent()).containsExactly(JAIME);
+		assertThat(last.hasNext()).isFalse();
+		assertThat(repository.findTop2ByAgeGreaterThan(0, page.withPage(2)).getContent()).isEmpty();
+	}
+
+	@Test // GH-720
+	void findUnpagedSlice() {
+
+		repository.saveAll(LENNISTERS);
+
+		Slice<Person> all = repository.findSliceByAge(19, Pageable.unpaged(Sort.by("firstname")));
+
+		assertThat(all.getContent()).containsExactly(CERSEI, JAIME);
+		assertThat(all.hasNext()).isFalse();
 	}
 
 	@Test // DATACMNS-525
@@ -220,6 +260,10 @@ public abstract class AbstractRepositoryUnitTests<T extends AbstractRepositoryUn
 		List<Person> findByFirstnameAndAge(String firstname, int age);
 
 		Page<Person> findByAge(int age, Pageable page);
+
+		Slice<Person> findSliceByAge(int age, Pageable page);
+
+		Slice<Person> findTop2ByAgeGreaterThan(int age, Pageable page);
 
 		List<Person> findByAgeOrFirstname(int age, String firstname);
 
